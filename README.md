@@ -9,19 +9,31 @@ A bash script that combines numbered WAV files into a single multichannel WAV fi
 
 ## Quick start
 
-Place the script in a folder with your numbered WAV files and run:
+The script can live in a parent folder and target subfolders, or be placed directly alongside the audio files.
 
 ```bash
+# Interactive mode — guided menu
 bash make-multichannel.sh
+
+# Target a subfolder from the parent
+bash make-multichannel.sh my-session -c 2
+
+# Run from inside the folder with the files
+cd my-session
+bash ../make-multichannel.sh -c 2
 ```
 
-With no arguments, an interactive menu guides you through all settings. Press Enter at each step to accept the default.
+With no arguments, an interactive menu guides you through all settings — including a list of available subfolders. Press Enter at each step to accept the default.
 
 ## CLI usage
 
 ```bash
-bash make-multichannel.sh [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file_list] [-h]
+bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file_list] [-h]
 ```
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `target_folder` | current directory | Subfolder containing the WAV files |
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -31,22 +43,28 @@ bash make-multichannel.sh [-r sample_rate] [-b bit_depth] [-c channels_per_file]
 | `-f` | — | Comma-separated list of custom input filenames |
 | `-h` | — | Show help |
 
-When any flag is provided, the script runs directly without the interactive menu.
+When any flag or target folder is provided, the script runs directly without the interactive menu.
 
 ### Examples
 
 ```bash
-# Mono files (1.wav, 2.wav ...), default settings (48kHz, 24-bit)
+# Interactive mode with folder selection menu
 bash make-multichannel.sh
 
-# Stereo files (1-2.wav, 3-4.wav ...), default settings
-bash make-multichannel.sh -c 2
+# Target a subfolder, mono files, default format
+bash make-multichannel.sh my-session
 
-# 6-channel files (1-6.wav, 7-12.wav ...), 96kHz 32-bit float
-bash make-multichannel.sh -c 6 -r 96000 -b pcm_f32le
+# Target a subfolder, stereo files
+bash make-multichannel.sh atmos-bed -c 2
+
+# Stereo files in current directory, 96kHz 32-bit float
+bash make-multichannel.sh -c 2 -r 96000 -b pcm_f32le
+
+# 6-channel files in a subfolder
+bash make-multichannel.sh stems -c 6
 
 # Custom file list with stereo inputs
-bash make-multichannel.sh -c 2 -f "drums.wav,bass.wav,keys.wav,vox.wav"
+bash make-multichannel.sh my-session -c 2 -f "drums.wav,bass.wav,keys.wav,vox.wav"
 
 # Mono files at CD quality
 bash make-multichannel.sh -c 1 -r 44100 -b pcm_s16le
@@ -80,17 +98,18 @@ When using `-f`, files can have any name and are merged in the order listed.
 
 When run without arguments, the script presents a step-by-step menu:
 
-1. **Sample rate** — choose from 44100, 48000, 96000, or enter a custom value
-2. **Bit depth** — choose from 16-bit int, 24-bit int, 32-bit int, 32-bit float, or 64-bit float
-3. **Input mode** — numbered files or custom file list
-4. **Channels per file** — mono, stereo, or a custom channel count
-5. **Summary and confirmation** — review all settings before merging
+1. **Target folder** — lists available subfolders, current directory, or manual path entry. Skipped automatically if no subfolders exist (assumes the script is alongside the files).
+2. **Sample rate** — choose from 44100, 48000, 96000, or enter a custom value
+3. **Bit depth** — choose from 16-bit int, 24-bit int, 32-bit int, 32-bit float, or 64-bit float
+4. **Input mode** — numbered files or custom file list
+5. **Channels per file** — mono, stereo, or a custom channel count
+6. **Summary and confirmation** — review all settings before merging
 
 Pressing Enter at any prompt accepts the default value.
 
 ## Output
 
-- The output file is written to the same folder as the script
+- The output file is written to the target folder
 - Named `{foldername}-multichannel.wav`
 - Overwrites any existing file with that name
 - Trimmed to the length of the shortest input file

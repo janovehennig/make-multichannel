@@ -14,13 +14,17 @@ Combines numbered WAV files in the same folder into a single multichannel WAV fi
 bash make-multichannel.sh
 ```
 
-A step-by-step menu lets you configure sample rate, bit depth, input mode, and channels per file. Press Enter at each prompt to accept the default.
+A step-by-step menu lets you select a target folder, sample rate, bit depth, input mode, and channels per file. Press Enter at each prompt to accept the default.
 
 ### CLI mode (with flags)
 
 ```bash
-bash make-multichannel.sh [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file_list]
+bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file_list]
 ```
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `target_folder` | current directory | Subfolder containing the WAV files |
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -30,22 +34,22 @@ bash make-multichannel.sh [-r sample_rate] [-b bit_depth] [-c channels_per_file]
 | `-f` | — | Comma-separated list of input files |
 | `-h` | — | Show help |
 
-All flags are optional. When flags are provided, the script runs directly without the interactive menu.
+All flags are optional. When any flag or target folder is provided, the script runs directly without the interactive menu.
 
 ### Examples
 
 ```bash
-# Mono files (1.wav, 2.wav ...), default format
+# Target a subfolder, stereo files
+bash make-multichannel.sh atmos-bed -c 2
+
+# Mono files in current directory, default format
 bash make-multichannel.sh -c 1
 
-# Stereo files (1-2.wav, 3-4.wav ...), 96kHz 32-bit float
-bash make-multichannel.sh -c 2 -r 96000 -b pcm_f32le
-
-# 6-channel files (1-6.wav, 7-12.wav ...)
-bash make-multichannel.sh -c 6
+# 6-channel files in a subfolder, 96kHz 32-bit float
+bash make-multichannel.sh stems -c 6 -r 96000 -b pcm_f32le
 
 # Custom file list, stereo files
-bash make-multichannel.sh -c 2 -f "drums.wav,bass.wav,keys.wav,vox.wav"
+bash make-multichannel.sh my-session -c 2 -f "drums.wav,bass.wav,keys.wav,vox.wav"
 ```
 
 ## File naming convention
@@ -76,7 +80,7 @@ When using `-f`, filenames can be anything — they are merged in the order list
 
 ## Output
 
-- Written to the same folder as the script, named `{foldername}-multichannel.wav`
+- Written to the target folder, named `{foldername}-multichannel.wav`
 - Overwrites any existing file with that name
 - Trimmed to the length of the **shortest** input file
 - Channel layout label is assigned automatically by ffmpeg
