@@ -28,7 +28,7 @@ With no arguments, an interactive menu guides you through all settings — inclu
 ## CLI usage
 
 ```bash
-bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file_list] [-h]
+bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-p prefix] [-f file_list] [-h]
 ```
 
 | Argument | Default | Description |
@@ -40,6 +40,7 @@ bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c ch
 | `-r` | `48000` | Sample rate (e.g. 44100, 48000, 96000) |
 | `-b` | `pcm_s24le` | Output bit depth / codec |
 | `-c` | `1` | Number of channels in each input file |
+| `-p` | auto-detected | Filename prefix before the channel numbers |
 | `-f` | — | Comma-separated list of custom input filenames |
 | `-h` | — | Show help |
 
@@ -55,6 +56,12 @@ bash make-multichannel.sh
 bash make-multichannel.sh my-session
 
 # Target a subfolder, stereo files
+bash make-multichannel.sh atmos-bed -c 2
+
+# Prefixed stereo files (john 1-2.wav, john 3-4.wav ...)
+bash make-multichannel.sh atmos-bed -c 2 -p "john "
+
+# Prefix is auto-detected if only one match exists
 bash make-multichannel.sh atmos-bed -c 2
 
 # Stereo files in current directory, 96kHz 32-bit float
@@ -82,6 +89,18 @@ The `-c` flag determines which filenames the script expects. It starts at channe
 | `6` | `1-6.wav`, `7-12.wav`, `13-18.wav` ... |
 | `12` | `1-12.wav`, `13-24.wav` ... |
 
+### Filename prefix
+
+Files can have a prefix before the channel numbers. The script auto-detects the prefix when there is exactly one match for the first expected file. Use `-p` to set it explicitly.
+
+| `-c` | `-p` | Expected files |
+|------|------|----------------|
+| `2` | `"john "` | `john 1-2.wav`, `john 3-4.wav` ... |
+| `1` | `"track_"` | `track_1.wav`, `track_2.wav` ... |
+| `6` | `"Session "` | `Session 1-6.wav`, `Session 7-12.wav` ... |
+
+If multiple files match the first-channel pattern (ambiguous prefix), the script lists the matches and asks you to specify `-p`.
+
 When using `-f`, files can have any name and are merged in the order listed.
 
 ## Bit depth options
@@ -103,7 +122,8 @@ When run without arguments, the script presents a step-by-step menu:
 3. **Bit depth** — choose from 16-bit int, 24-bit int, 32-bit int, 32-bit float, or 64-bit float
 4. **Input mode** — numbered files or custom file list
 5. **Channels per file** — mono, stereo, or a custom channel count
-6. **Summary and confirmation** — review all settings before merging
+6. **Filename prefix** — auto-detected and confirmed, or entered manually
+7. **Summary and confirmation** — review all settings before merging
 
 Pressing Enter at any prompt accepts the default value.
 

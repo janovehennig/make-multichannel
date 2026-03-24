@@ -19,7 +19,7 @@ A step-by-step menu lets you select a target folder, sample rate, bit depth, inp
 ### CLI mode (with flags)
 
 ```bash
-bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file_list]
+bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-p prefix] [-f file_list]
 ```
 
 | Argument | Default | Description |
@@ -31,6 +31,7 @@ bash make-multichannel.sh [target_folder] [-r sample_rate] [-b bit_depth] [-c ch
 | `-r` | `48000` | Sample rate (e.g. 44100, 48000, 96000) |
 | `-b` | `pcm_s24le` | Bit depth codec (see table below) |
 | `-c` | `1` | Channels per input file |
+| `-p` | auto-detected | Filename prefix before channel numbers |
 | `-f` | — | Comma-separated list of input files |
 | `-h` | — | Show help |
 
@@ -39,8 +40,11 @@ All flags are optional. When any flag or target folder is provided, the script r
 ### Examples
 
 ```bash
-# Target a subfolder, stereo files
+# Target a subfolder, stereo files (prefix auto-detected)
 bash make-multichannel.sh atmos-bed -c 2
+
+# Prefixed stereo files: john 1-2.wav, john 3-4.wav ...
+bash make-multichannel.sh atmos-bed -c 2 -p "john "
 
 # Mono files in current directory, default format
 bash make-multichannel.sh -c 1
@@ -65,6 +69,15 @@ The `-c` flag determines which filenames the script looks for:
 | 12 | `1-12.wav`, `13-24.wav` ... |
 
 The script increments until the next expected file is not found, then merges whatever it collected.
+
+### Filename prefix (`-p`)
+
+Files can have a prefix before the channel numbers. The prefix is auto-detected when exactly one file matches the first expected pattern. Use `-p` to set it explicitly when auto-detection is ambiguous.
+
+| `-c` | `-p` | Files expected |
+|---|---|---|
+| 2 | `"john "` | `john 1-2.wav`, `john 3-4.wav` ... |
+| 1 | `"track_"` | `track_1.wav`, `track_2.wav` ... |
 
 When using `-f`, filenames can be anything — they are merged in the order listed.
 

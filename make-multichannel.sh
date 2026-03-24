@@ -7,7 +7,7 @@
 # Usage:
 #   bash make-multichannel.sh                              (interactive)
 #   bash make-multichannel.sh my-session -c 2              (target folder)
-#   bash make-multichannel.sh -r 48000 -b pcm_s24le -c 2  (current dir)
+#   bash make-multichannel.sh -c 2 -p "john "             (with prefix)
 #   bash make-multichannel.sh -c 1 -f "kick.wav,snare.wav"
 # ============================================================
 
@@ -17,11 +17,13 @@ BIT_DEPTH=pcm_s24le
 CHANNELS_PER_FILE=1
 CUSTOM_FILES=""
 TARGET_DIR=""
+PREFIX=""
+PREFIX_SET=0  # tracks whether -p was explicitly provided
 
 # === Helper functions =====================================================
 
 usage() {
-    echo "Usage: bash $(basename "$0") [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-f file1.wav,file2.wav,...]"
+    echo "Usage: bash $(basename "$0") [target_folder] [-r sample_rate] [-b bit_depth] [-c channels_per_file] [-p prefix] [-f file1.wav,file2.wav,...]"
     echo ""
     echo "Arguments:"
     echo "  target_folder  Subfolder containing WAV files (default: current directory)"
@@ -32,6 +34,7 @@ usage() {
     echo "      pcm_s16le = 16-bit int | pcm_s24le = 24-bit int"
     echo "      pcm_s32le = 32-bit int | pcm_f32le = 32-bit float | pcm_f64le = 64-bit float"
     echo "  -c  Channels per input file (default: 1)"
+    echo "  -p  Filename prefix (auto-detected if omitted)"
     echo "  -f  Comma-separated list of input files (overrides numbered naming)"
     echo "  -h  Show this help"
     echo ""
@@ -52,23 +55,83 @@ set_target() {
     OUTPUT="$TARGET_DIR/${folder_name}-multichannel.wav"
 }
 
-# Generate numbered filenames based on channels per file.
+# Build the expected filename for a given start channel and channels per file.
+build_filename() {
+    local prefix="$1"
+    local cpf=$2
+    local start=$3
+    local end=$((start + cpf - 1))
+    if [ "$cpf" -eq 1 ]; then
+        echo "${prefix}${start}.wav"
+    else
+        echo "${prefix}${start}-${end}.wav"
+    fi
+}
+
+# Auto-detect prefix by searching for files matching *{first_channel_pattern}.wav
+# Returns the prefix via stdout. If ambiguous, lists matches and exits.
+detect_prefix() {
+    local cpf=$1
+    local pattern
+    if [ "$cpf" -eq 1 ]; then
+        pattern="*1.wav"
+    else
+        pattern="*1-${cpf}.wav"
+    fi
+
+    local matches=()
+    while IFS= read -r -d '' f; do
+        matches+=("$f")
+    done < <(find "$TARGET_DIR" -maxdepth 1 -name "$pattern" -print0 2>/dev/null)
+
+    if [ ${#matches[@]} -eq 0 ]; then
+        echo ""
+        return
+    fi
+
+    if [ ${#matches[@]} -eq 1 ]; then
+        local basename_match
+        basename_match="$(basename "${matches[0]}")"
+        # Strip the channel suffix to get the prefix
+        if [ "$cpf" -eq 1 ]; then
+            echo "${basename_match%1.wav}"
+        else
+            echo "${basename_match%1-${cpf}.wav}"
+        fi
+        return
+    fi
+
+    # Multiple matches — ambiguous
+    echo "Multiple files match the expected first-channel pattern:" >&2
+    for m in "${matches[@]}"; do
+        echo "  $(basename "$m")" >&2
+    done
+    echo "" >&2
+    echo "Use -p to specify which prefix to use, e.g.:" >&2
+    local example_base
+    example_base="$(basename "${matches[0]}")"
+    if [ "$cpf" -eq 1 ]; then
+        echo "  -p \"${example_base%1.wav}\"" >&2
+    else
+        echo "  -p \"${example_base%1-${cpf}.wav}\"" >&2
+    fi
+    exit 1
+}
+
+# Generate numbered filenames based on channels per file and prefix.
 # Keeps incrementing until a file is not found.
 discover_files() {
     local cpf=$1
+    local pfx="$2"
     FILES=()
     local start=1
     while true; do
-        local end=$((start + cpf - 1))
-        if [ "$cpf" -eq 1 ]; then
-            local name="${start}.wav"
-        else
-            local name="${start}-${end}.wav"
-        fi
+        local name
+        name="$(build_filename "$pfx" "$cpf" "$start")"
         local path="$TARGET_DIR/$name"
         if [ -f "$path" ]; then
             FILES+=("$path")
-            start=$((end + 1))
+            start=$((start + cpf))
         else
             break
         fi
@@ -223,7 +286,7 @@ interactive_menu() {
 
         parse_custom_files "$CUSTOM_FILES"
     else
-        # Numbered files
+        # Numbered files — channels per file
         echo "   Channels per file"
         echo "   [1] 1 - mono (default)"
         echo "   [2] 2 - stereo"
@@ -238,7 +301,22 @@ interactive_menu() {
         esac
         echo ""
 
-        discover_files "$CHANNELS_PER_FILE"
+        # Auto-detect prefix
+        PREFIX="$(detect_prefix "$CHANNELS_PER_FILE")"
+        if [ -n "$PREFIX" ]; then
+            echo "   Detected filename prefix: \"$PREFIX\""
+            local use_prefix
+            use_prefix=$(prompt_default "   Use this prefix? [Y/n]" "Y")
+            if [[ "$use_prefix" =~ ^[Nn] ]]; then
+                read -r -p "   Enter prefix (or leave empty for none): " PREFIX
+            fi
+        else
+            # No prefix detected — ask if they want to set one
+            read -r -p "   Filename prefix (leave empty for none): " PREFIX
+        fi
+        echo ""
+
+        discover_files "$CHANNELS_PER_FILE" "$PREFIX"
     fi
 
     if [ ${#FILES[@]} -eq 0 ]; then
@@ -275,12 +353,13 @@ else
         shift
     fi
 
-    while getopts "r:b:c:f:h" opt; do
+    while getopts "r:b:c:f:p:h" opt; do
         case "$opt" in
             r) SAMPLE_RATE="$OPTARG" ;;
             b) BIT_DEPTH="$OPTARG" ;;
             c) CHANNELS_PER_FILE="$OPTARG" ;;
             f) CUSTOM_FILES="$OPTARG" ;;
+            p) PREFIX="$OPTARG"; PREFIX_SET=1 ;;
             h) usage ;;
             *) usage ;;
         esac
@@ -295,7 +374,14 @@ else
     if [ -n "$CUSTOM_FILES" ]; then
         parse_custom_files "$CUSTOM_FILES"
     else
-        discover_files "$CHANNELS_PER_FILE"
+        # Auto-detect prefix if not explicitly set
+        if [ "$PREFIX_SET" -eq 0 ]; then
+            PREFIX="$(detect_prefix "$CHANNELS_PER_FILE")"
+        fi
+        if [ -n "$PREFIX" ]; then
+            echo "Using prefix: \"$PREFIX\""
+        fi
+        discover_files "$CHANNELS_PER_FILE" "$PREFIX"
     fi
 
     if [ ${#FILES[@]} -eq 0 ]; then
