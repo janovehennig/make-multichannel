@@ -117,13 +117,21 @@ When using `-f`, files can have any name and are merged in the order listed.
 
 When run without arguments, the script presents a step-by-step menu:
 
-1. **Target folder** — lists available subfolders, current directory, or manual path entry. Skipped automatically if no subfolders exist (assumes the script is alongside the files).
+1. **Target folder** — lists available subfolders, current directory, "All subfolders" batch mode, or manual path entry. Skipped automatically if no subfolders exist (assumes the script is alongside the files).
 2. **Sample rate** — choose from 44100, 48000, 96000, or enter a custom value
 3. **Bit depth** — choose from 16-bit int, 24-bit int, 32-bit int, 32-bit float, or 64-bit float
-4. **Input mode** — numbered files or custom file list
-5. **Channels per file** — mono, stereo, or a custom channel count
+4. **Channels per file** — mono, stereo, or a custom channel count
+5. **Input mode** — numbered files or custom file list
 6. **Filename prefix** — auto-detected and confirmed, or entered manually
 7. **Summary and confirmation** — review all settings before merging
+
+### Batch mode (All subfolders)
+
+When you select "All subfolders" in the target folder menu, the script applies the same settings to every subfolder in one go:
+
+1. You configure sample rate, bit depth, and channels per file **once**
+2. The script processes each subfolder automatically — prefix is auto-detected per folder and the per-folder confirmation is skipped
+3. A final report shows how many folders succeeded and lists any that failed (no matching files or ffmpeg error)
 
 Pressing Enter at any prompt accepts the default value.
 

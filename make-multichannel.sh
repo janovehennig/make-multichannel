@@ -176,50 +176,9 @@ prompt_default() {
 
 # === Interactive menu =====================================================
 
-interactive_menu() {
-    echo "=== Make Multichannel ==="
-    echo ""
-
-    # Target folder selection
-    local cwd
-    cwd="$(pwd)"
-    local subdirs=()
-    while IFS= read -r -d '' d; do
-        subdirs+=("$d")
-    done < <(find "$cwd" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print0 | sort -z)
-
-    if [ ${#subdirs[@]} -eq 0 ]; then
-        # No subfolders — use current directory
-        set_target "$cwd"
-    else
-        echo "Target folder"
-        echo "   [1] . (current directory)"
-        local idx=2
-        for d in "${subdirs[@]}"; do
-            echo "   [$idx] $(basename "$d")/"
-            idx=$((idx + 1))
-        done
-        echo "   [$idx] Enter path manually"
-        local folder_choice
-        folder_choice=$(prompt_default "   Select" "1")
-
-        if [ "$folder_choice" = "1" ]; then
-            set_target "$cwd"
-        elif [ "$folder_choice" = "$idx" ]; then
-            local manual_path
-            manual_path=$(prompt_default "   Enter path" ".")
-            set_target "$manual_path"
-        elif [ "$folder_choice" -ge 2 ] 2>/dev/null && [ "$folder_choice" -lt "$idx" ] 2>/dev/null; then
-            set_target "${subdirs[$((folder_choice - 2))]}"
-        else
-            set_target "$cwd"
-        fi
-        echo ""
-    fi
-
-    echo "Target: $TARGET_DIR"
-    echo ""
-
+# Prompt for sample rate, bit depth, and channels per file.
+# Sets globals: SAMPLE_RATE, BIT_DEPTH, CHANNELS_PER_FILE
+prompt_settings() {
     # 1) Sample Rate
     echo "1) Sample Rate"
     echo "   [1] 44100"
@@ -256,8 +215,146 @@ interactive_menu() {
     esac
     echo ""
 
-    # 3) Input Mode
-    echo "3) Input Mode"
+    # 3) Channels per file
+    echo "3) Channels per file"
+    echo "   [1] 1 - mono (default)"
+    echo "   [2] 2 - stereo"
+    echo "   [3] Custom"
+    local cpf_choice
+    cpf_choice=$(prompt_default "   Select" "1")
+    case "$cpf_choice" in
+        1) CHANNELS_PER_FILE=1 ;;
+        2) CHANNELS_PER_FILE=2 ;;
+        3) CHANNELS_PER_FILE=$(prompt_default "   Enter channels per file" "1") ;;
+        *) CHANNELS_PER_FILE=1 ;;
+    esac
+    echo ""
+}
+
+# Process all subfolders with shared settings.
+batch_all_subfolders() {
+    local cwd="$1"
+    shift
+    local subdirs=("$@")
+
+    prompt_settings
+
+    echo "--- Batch processing ${#subdirs[@]} subfolder(s) ---"
+    echo "Format: $BIT_DEPTH @ ${SAMPLE_RATE}Hz | $CHANNELS_PER_FILE ch/file"
+    echo ""
+
+    local success_count=0
+    local failed_folders=()
+    local failed_reasons=()
+
+    for d in "${subdirs[@]}"; do
+        local folder_name
+        folder_name="$(basename "$d")"
+
+        # Reset per-folder state
+        TARGET_DIR=""
+        PREFIX=""
+        FILES=()
+
+        set_target "$d"
+
+        # Auto-detect prefix for this folder (suppress ambiguity exit)
+        PREFIX="$(detect_prefix "$CHANNELS_PER_FILE" 2>/dev/null)" || true
+        discover_files "$CHANNELS_PER_FILE" "$PREFIX"
+
+        if [ ${#FILES[@]} -eq 0 ]; then
+            echo "[$folder_name] Skipped — no matching files"
+            failed_folders+=("$folder_name")
+            failed_reasons+=("no matching files found")
+            continue
+        fi
+
+        local total_channels=$(( ${#FILES[@]} * CHANNELS_PER_FILE ))
+        echo "[$folder_name] Merging ${#FILES[@]} files -> ${total_channels}ch ..."
+
+        run_merge
+        if [ $? -eq 0 ]; then
+            success_count=$((success_count + 1))
+        else
+            failed_folders+=("$folder_name")
+            failed_reasons+=("ffmpeg failed")
+        fi
+    done
+
+    # Final report
+    echo ""
+    echo "=== Batch complete ==="
+    echo "Succeeded: $success_count / ${#subdirs[@]}"
+
+    if [ ${#failed_folders[@]} -gt 0 ]; then
+        echo ""
+        echo "Failed folders:"
+        for i in "${!failed_folders[@]}"; do
+            echo "  - ${failed_folders[$i]} (${failed_reasons[$i]})"
+        done
+    fi
+    echo ""
+}
+
+interactive_menu() {
+    echo "=== Make Multichannel ==="
+    echo ""
+
+    # Target folder selection
+    local cwd
+    cwd="$(pwd)"
+    local subdirs=()
+    while IFS= read -r -d '' d; do
+        subdirs+=("$d")
+    done < <(find "$cwd" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print0 | sort -z)
+
+    if [ ${#subdirs[@]} -eq 0 ]; then
+        # No subfolders — use current directory
+        set_target "$cwd"
+    else
+        echo "Target folder"
+        echo "   [1] . (current directory)"
+        local idx=2
+        for d in "${subdirs[@]}"; do
+            echo "   [$idx] $(basename "$d")/"
+            idx=$((idx + 1))
+        done
+        local all_idx=$idx
+        idx=$((idx + 1))
+        echo "   [$all_idx] All subfolders"
+        echo "   [$idx] Enter path manually"
+        echo "   [x] Exit"
+        local folder_choice
+        folder_choice=$(prompt_default "   Select" "1")
+
+        if [[ "$folder_choice" =~ ^[Xx]$ ]]; then
+            echo "Bye!"
+            exit 0
+        elif [ "$folder_choice" = "$all_idx" ]; then
+            echo ""
+            batch_all_subfolders "$cwd" "${subdirs[@]}"
+            return 1  # signal caller to skip run_merge
+        elif [ "$folder_choice" = "1" ]; then
+            set_target "$cwd"
+        elif [ "$folder_choice" = "$idx" ]; then
+            local manual_path
+            manual_path=$(prompt_default "   Enter path" ".")
+            set_target "$manual_path"
+        elif [ "$folder_choice" -ge 2 ] 2>/dev/null && [ "$folder_choice" -lt "$all_idx" ] 2>/dev/null; then
+            set_target "${subdirs[$((folder_choice - 2))]}"
+        else
+            set_target "$cwd"
+        fi
+        echo ""
+    fi
+
+    echo "Target: $TARGET_DIR"
+    echo ""
+
+    prompt_settings
+
+    # Input Mode
+    echo "4) Input Mode"
     echo "   [1] Numbered files (default)"
     echo "   [2] Custom file list"
     local mode_choice
@@ -268,39 +365,8 @@ interactive_menu() {
         # Custom file list
         read -r -p "   Enter filenames (comma-separated): " CUSTOM_FILES
         echo ""
-
-        # Channels per file
-        echo "   Channels per file"
-        echo "   [1] 1 - mono (default)"
-        echo "   [2] 2 - stereo"
-        echo "   [3] Custom"
-        local cpf_choice
-        cpf_choice=$(prompt_default "   Select" "1")
-        case "$cpf_choice" in
-            1) CHANNELS_PER_FILE=1 ;;
-            2) CHANNELS_PER_FILE=2 ;;
-            3) CHANNELS_PER_FILE=$(prompt_default "   Enter channels per file" "1") ;;
-            *) CHANNELS_PER_FILE=1 ;;
-        esac
-        echo ""
-
         parse_custom_files "$CUSTOM_FILES"
     else
-        # Numbered files — channels per file
-        echo "   Channels per file"
-        echo "   [1] 1 - mono (default)"
-        echo "   [2] 2 - stereo"
-        echo "   [3] Custom"
-        local cpf_choice
-        cpf_choice=$(prompt_default "   Select" "1")
-        case "$cpf_choice" in
-            1) CHANNELS_PER_FILE=1 ;;
-            2) CHANNELS_PER_FILE=2 ;;
-            3) CHANNELS_PER_FILE=$(prompt_default "   Enter channels per file" "1") ;;
-            *) CHANNELS_PER_FILE=1 ;;
-        esac
-        echo ""
-
         # Auto-detect prefix
         PREFIX="$(detect_prefix "$CHANNELS_PER_FILE")"
         if [ -n "$PREFIX" ]; then
@@ -344,8 +410,52 @@ interactive_menu() {
 
 # === Argument parsing =====================================================
 
+run_merge() {
+    # === Build and run ffmpeg =================================================
+
+    local NUM_FILES=${#FILES[@]}
+    local INPUTS=()
+    local FILTER_INPUTS=""
+    for i in "${!FILES[@]}"; do
+        INPUTS+=(-i "${FILES[$i]}")
+        FILTER_INPUTS+="[${i}:a]"
+    done
+
+    local FILTER_COMPLEX="${FILTER_INPUTS}amerge=inputs=${NUM_FILES}[aout]"
+
+    ffmpeg -y "${INPUTS[@]}" \
+        -filter_complex "$FILTER_COMPLEX" \
+        -map "[aout]" \
+        -c:a "$BIT_DEPTH" \
+        -ar "$SAMPLE_RATE" \
+        "$OUTPUT"
+
+    if [ $? -eq 0 ]; then
+        echo ""
+        echo "Done: $OUTPUT"
+    else
+        echo ""
+        echo "ffmpeg failed."
+    fi
+}
+
 if [ $# -eq 0 ]; then
-    interactive_menu
+    while true; do
+        # Reset state for each iteration
+        SAMPLE_RATE=48000
+        BIT_DEPTH=pcm_s24le
+        CHANNELS_PER_FILE=1
+        CUSTOM_FILES=""
+        TARGET_DIR=""
+        PREFIX=""
+        FILES=()
+
+        interactive_menu
+        if [ $? -eq 0 ]; then
+            run_merge
+        fi
+        echo ""
+    done
 else
     # Check if first argument is a target folder (not a flag)
     if [[ "$1" != -* ]]; then
@@ -395,32 +505,8 @@ else
     echo "Format:   $BIT_DEPTH @ ${SAMPLE_RATE}Hz"
     echo "Channels: ${#FILES[@]} files x $CHANNELS_PER_FILE ch = ${local_total}ch output"
     echo ""
-fi
-
-# === Build and run ffmpeg =================================================
-
-NUM_FILES=${#FILES[@]}
-INPUTS=()
-FILTER_INPUTS=""
-for i in "${!FILES[@]}"; do
-    INPUTS+=(-i "${FILES[$i]}")
-    FILTER_INPUTS+="[${i}:a]"
-done
-
-FILTER_COMPLEX="${FILTER_INPUTS}amerge=inputs=${NUM_FILES}[aout]"
-
-ffmpeg -y "${INPUTS[@]}" \
-    -filter_complex "$FILTER_COMPLEX" \
-    -map "[aout]" \
-    -c:a "$BIT_DEPTH" \
-    -ar "$SAMPLE_RATE" \
-    "$OUTPUT"
-
-if [ $? -eq 0 ]; then
-    echo ""
-    echo "Done: $OUTPUT"
-else
-    echo ""
-    echo "ffmpeg failed."
-    exit 1
+    run_merge
+    if [ $? -ne 0 ]; then
+        exit 1
+    fi
 fi
